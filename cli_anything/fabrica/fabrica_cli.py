@@ -19,6 +19,7 @@ import click
 from cli_anything.fabrica import __version__
 from cli_anything.fabrica.core import catalogo as cat
 from cli_anything.fabrica.core import edicao, project
+from cli_anything.fabrica.core import poderes as pod
 from cli_anything.fabrica.core.session import Sessao, SessaoError
 from cli_anything.fabrica.utils import fabrica_backend as motor
 
@@ -430,12 +431,54 @@ def vantagem_graduar(vantagem, graduacao):
 # ── poderes ───────────────────────────────────────────────────────
 @cli.group()
 def poder():
-    """Poderes (efeitos e pacotes)."""
+    """Poderes: efeitos, pacotes (arranjos, ligados, equipamento) e edição."""
+
+
+def _ref_poder(ref: str) -> dict:
+    _, p = edicao.achar_poder(_sessao.exige_ficha(), ref)
+    if not p.get("idCriacao"):
+        raise edicao.EdicaoError(f"Poder '{ref}' não tem idCriacao; rode `ficha normalizar`")
+    return p
+
+
+def _ref_pacote(ref: str) -> dict:
+    p = _ref_poder(ref)
+    if p.get("class") != "PacotesEfeitos":
+        raise edicao.EdicaoError(f"'{p.get('nome') or ref}' não é um pacote")
+    return p
+
+
+def _efeito_poder(p: dict) -> dict:
+    if p.get("class") == "PacotesEfeitos":
+        raise edicao.EdicaoError("Pacotes não têm efeito: altere um efeito interno (ex.: 0.1)")
+    return pod.efeito_do_poder(_projeto(), p)
+
+
+def _indice(id_criacao: str) -> str | None:
+    for idx, q in edicao.iterar_poderes(_sessao.ficha["poderes"]):
+        if q.get("idCriacao") == id_criacao:
+            return idx
+    return None
+
+
+def _mostra_poder(p: dict) -> None:
+    _saida(pod.resumo(p, _indice(p["idCriacao"])))
+
+
+def _poder_editar(ref: str, descricao: str, acoes: list[dict]) -> None:
+    """Aplica ações do motor a um poder (efeito ou pacote) em qualquer nível."""
+    if not acoes:
+        raise edicao.EdicaoError("Nada para alterar: informe ao menos uma opção")
+    p = _ref_poder(ref)
+    r = _editar(descricao, lambda f: _motor("poder-editar", ficha=f,
+                                            idCriacao=p["idCriacao"], acoes=acoes))
+    _mostra_poder(r["poder"])
 
 
 @poder.command("listar")
 @_comando
 def poder_listar():
+    """Lista poderes; pacotes mostram os efeitos internos com índice 1.0, 1.1…"""
     ps = edicao.listar_poderes(_sessao.exige_ficha())
     _saida(ps, lambda d: _tabela(["#", "Nome", "Efeito", "Grad", "Custo", "Modificadores"],
                                  [[p["indice"], p["nome"], p["efeito"], p["graduacao"] if p["graduacao"] is not None else "",
@@ -444,57 +487,56 @@ def poder_listar():
 
 @poder.command("mostrar")
 @click.argument("poder")
+@click.option("--completo", is_flag=True, help="Mostra o JSON inteiro do poder.")
 @_comando
-def poder_mostrar(poder):
-    """Mostra o JSON de um poder (por índice, nome ou idCriacao)."""
-    _, p = edicao.achar_poder(_sessao.exige_ficha(), poder)
-    click.echo(json.dumps(p, ensure_ascii=False, indent=2))
-
-
-def _mods(valores: tuple[str, ...]) -> list[dict]:
-    saida = []
-    for v in valores:
-        mid, _, grad = v.partition(":")
-        saida.append({"m_id": mid.strip().upper(), "grad": int(grad) if grad else 1})
-    return saida
+def poder_mostrar(poder, completo):
+    """Mostra um poder (por índice, nome ou idCriacao)."""
+    p = _ref_poder(poder)
+    if completo:
+        _saida(p)
+    else:
+        _mostra_poder(p)
 
 
 @poder.command("adicionar")
 @click.argument("efeito")
 @click.option("-n", "--nome", help="Nome do poder (padrão: nome do efeito).")
-@click.option("-g", "--graduacao", type=int, default=1, show_default=True)
+@click.option("-g", "--graduacao", type=int, help="Graduação (padrão 1).")
 @click.option("-m", "--modificador", "mods", multiple=True,
-              help="Modificador por id, opcionalmente com graduações: -m EG010 -m EO003:2")
+              help="Modificador por id ou nome, opcionalmente com graduações: -m EG010 -m EO003:2")
 @click.option("-o", "--opcao", "opcoes", multiple=True,
-              help="Opção de efeitos de escolha, com texto opcional: -o E020OP01 -o 'OP01:Pedra'")
+              help="Opção de efeitos de escolha, com texto opcional: -o OP01 -o 'OP01:Pedra'")
+@click.option("--dentro", help="Pacote que recebe o efeito (índice, nome ou idCriacao).")
 @click.option("-d", "--descricao", help="Descrição do poder.")
 @_comando
-def poder_adicionar(efeito, nome, graduacao, mods, opcoes, descricao):
+def poder_adicionar(efeito, nome, graduacao, mods, opcoes, dentro, descricao):
     """Cria um poder a partir de um efeito do catálogo (id ou nome).
 
     Ex.: poder adicionar Dano -n "Rajada" -g 10 -m EO003"""
-    achados = cat.efeitos(_projeto(), efeito)
+    projeto = _projeto()
+    achados = cat.efeitos(projeto, efeito)
     exatos = [e for e in achados if e["id"] == efeito.upper() or e["efeito"].lower() == efeito.lower()]
     escolha = exatos or achados
     if len(escolha) != 1:
         raise edicao.EdicaoError(
             f"Efeito '{efeito}' " + ("não encontrado" if not escolha else
                                      "ambíguo: " + ", ".join(f"{e['id']} {e['efeito']}" for e in escolha[:10])))
-    e = escolha[0]
-    params = {"efeito": e["id"], "nome": nome or e["efeito"], "graduacao": graduacao,
-              "modificadores": _mods(mods),
-              "opcoes": [{"id": i.strip(), **({"texto": t} if t else {})}
-                         for i, _, t in (o.partition(":") for o in opcoes)]}
+    e = pod.efeito_do_poder(projeto, {"e_id": escolha[0]["id"]})
+    acoes = []
+    if graduacao is not None:
+        acoes.append({"t": "graduacao", "valor": graduacao})
+    acoes += pod.opcoes_adicionar(projeto, e["e_id"], opcoes)
+    acoes += pod.mods_adicionar(projeto, e["e_id"], mods)
     if descricao:
-        params["descricao"] = descricao
+        acoes.append({"t": "descricao", "valor": descricao})
+    params = {"efeito": e["e_id"], "nome": nome or e["efeito"], "acoes": acoes}
+    if dentro:
+        params["dentro"] = _ref_pacote(dentro)["idCriacao"]
     r = _editar(f"poder + {params['nome']}", lambda f: _motor("poder-novo", ficha=f, **params))
-    p = r["poder"]
-    aviso = None
-    if p.get("class") in ("EfeitoBonus", "EfeitoCrescimento"):
-        aviso = "Efeitos de bônus/crescimento precisam ter os alvos configurados no app."
-    _saida({"indice": str(len(_sessao.ficha["poderes"]) - 1), "nome": p["nome"], "efeito": p["efeito"],
-            "graduacao": p["graduacao"], "custo": p.get("custo"), "idCriacao": p["idCriacao"],
-            **({"aviso": aviso} if aviso else {})})
+    saida = pod.resumo(r["poder"], _indice(r["poder"]["idCriacao"]))
+    if e.get("class") == "EfeitoBonus":
+        saida["aviso"] = "Efeitos de bônus precisam ter os alvos configurados no app."
+    _saida(saida)
 
 
 @poder.command("graduacao")
@@ -503,20 +545,21 @@ def poder_adicionar(efeito, nome, graduacao, mods, opcoes, descricao):
 @_comando
 def poder_graduacao(poder, graduacao):
     """Muda a graduação de um efeito e recalcula o custo (motor do app)."""
-    _, p = edicao.achar_poder(_sessao.exige_ficha(), poder)
+    p = _ref_poder(poder)
     if p.get("class") == "PacotesEfeitos":
         raise edicao.EdicaoError("Pacotes não têm graduação; altere um efeito interno (ex.: 0.1)")
     if not any(p is q for q in _sessao.ficha["poderes"]):
         raise edicao.EdicaoError("Por ora só efeitos no nível raiz podem ser regraduados pela CLI")
     r = _editar(f"poder {poder} = {graduacao}",
                 lambda f: _motor("poder-graduacao", ficha=f, idCriacao=p["idCriacao"], graduacao=graduacao))
-    _saida({"nome": r["poder"]["nome"], "graduacao": r["poder"]["graduacao"], "custo": r["poder"].get("custo")})
+    _mostra_poder(r["poder"])
 
 
 @poder.command("remover")
 @click.argument("poder")
 @_comando
 def poder_remover(poder):
+    """Remove um poder ou pacote e os bônus que ele aplicava."""
     _saida(_editar(f"poder - {poder}", edicao.remover_poder, poder))
 
 
@@ -525,6 +568,7 @@ def poder_remover(poder):
 @click.argument("nome")
 @_comando
 def poder_renomear(poder, nome):
+    """Renomeia um poder ou pacote."""
     _saida(_editar(f"poder {poder} → {nome}", edicao.renomear_poder, poder, nome))
 
 
@@ -533,7 +577,43 @@ def poder_renomear(poder, nome):
 @click.argument("texto")
 @_comando
 def poder_descrever(poder, texto):
+    """Define a descrição de um efeito."""
     _saida(_editar(f"descrição de {poder}", edicao.descrever_poder, poder, texto))
+
+
+# ── poder pacote ──────────────────────────────────────────────────
+@poder.group("pacote")
+def poder_pacote():
+    """Pacotes: Pacote de Efeitos, Equipamento, Alternativos, Dinâmicos, Ligados."""
+
+
+@poder_pacote.command("novo")
+@click.argument("tipo")
+@click.option("-n", "--nome", default="", help="Nome do pacote.")
+@click.option("--dentro", help="Pacote que recebe este (Alternativos e Ligados podem ser aninhados).")
+@click.option("--removivel", help="Pacote de Efeitos: nao, removivel ou facilmente.")
+@_comando
+def poder_pacote_novo(tipo, nome, dentro, removivel):
+    """Cria um pacote: pacote | equipamento | alternativo | dinamico | ligado (ou P001..P005).
+
+    Ex.: poder pacote novo alternativo -n "Arsenal\""""
+    params = {"pacote": pod.pacote(tipo), "nome": nome}
+    if dentro:
+        params["dentro"] = _ref_pacote(dentro)["idCriacao"]
+    if removivel is not None:
+        params["removivel"] = pod.removivel(removivel)
+    r = _editar(f"pacote + {nome or tipo}", lambda f: _motor("pacote-novo", ficha=f, **params))
+    _mostra_poder(r["poder"])
+
+
+@poder_pacote.command("removivel")
+@click.argument("pacote")
+@click.argument("valor")
+@_comando
+def poder_pacote_removivel(pacote, valor):
+    """Falha Removível de um Pacote de Efeitos: nao, removivel ou facilmente."""
+    _ref_pacote(pacote)
+    _poder_editar(pacote, f"removível {pacote}", [{"t": "removivel", "valor": pod.removivel(valor)}])
 
 
 # ── complicações ──────────────────────────────────────────────────

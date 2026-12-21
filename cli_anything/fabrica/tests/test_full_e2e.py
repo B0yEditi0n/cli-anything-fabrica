@@ -278,3 +278,29 @@ class TestPoderesMotor:
         assert volta["habilidades"] == f["habilidades"]
         cinto = f["poderes"][0]
         assert cinto["removivel"] == 1 and cinto["custo"] == 31 - 6  # 31 - 1 a cada 5
+
+
+class TestPoderesCli:
+    def test_item1_pacotes(self, tmp_path):
+        """Pacotes: arranjo, ligados aninhados, recusa de aninhamento, removível."""
+        arq = str(tmp_path / "pac.zip")
+        rodar("ficha", "nova", "-o", arq)
+        pac = dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        assert (pac["indice"], pac["tipo"]) == ("0", "E")
+        laser = dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Laser", "-g", "10",
+                      "--dentro", "Arsenal")
+        assert laser["indice"] == "0.0"
+        lig = dados("-f", arq, "poder", "pacote", "novo", "ligado", "-n", "Combo", "--dentro", "0")
+        assert lig["indice"] == "0.1"
+        p = rodar("-f", arq, "poder", "pacote", "novo", "alternativo", "--dentro", "Arsenal", ok=False)
+        assert p.returncode == 1 and "Efeitos Ligados" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "adicionar", "Dano", "--dentro", "Laser", ok=False)
+        assert "não é um pacote" in json.loads(p.stdout)["erro"]
+        cinto = dados("-f", arq, "poder", "pacote", "novo", "pacote", "-n", "Cinto",
+                      "--removivel", "removivel")
+        assert cinto["removivel"] == 1
+        dados("-f", arq, "poder", "adicionar", "Dano", "-g", "10", "--dentro", "Cinto")
+        custos = {p["nome"]: p["custo"] for p in dados("-f", arq, "poder", "listar")}
+        assert custos["Arsenal"] == 11      # 10 + 1 (Ligado vazio custa 0)
+        assert custos["Cinto"] == 8         # 10 - 1 a cada 5
+        assert dados("-f", arq, "ficha", "analisar")["pontos"]["poderes"] == 19
