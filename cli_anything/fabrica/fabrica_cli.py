@@ -558,6 +558,10 @@ def poder_graduacao(poder, graduacao):
 
 @poder.command("editar")
 @click.argument("poder")
+@click.option("--acao", help="nenhuma|padrao|movimento|livre|reacao")
+@click.option("--alcance", help="pessoal|perto|distancia|percepcao")
+@click.option("--duracao", help="permanente|instantaneo|concentracao|sustentado|continuo")
+@click.option("--reacao", help="Circunstância gatilho (ação Reação).")
 @click.option("--ataque/--sem-ataque", default=None, help="Efeito pessoal usado como ataque.")
 @click.option("--acerto", type=int, help="Bônus de acerto do ataque (Acurado).")
 @click.option("--forca/--sem-forca", default=None, help="Dano baseado em Força.")
@@ -567,11 +571,13 @@ def poder_graduacao(poder, graduacao):
 @click.option("--grau-limitado", type=click.Choice(list(pod.GRAUS_LIMITADOS)),
               help="Aflição: nenhum, sem-terceiro, so-primeiro ou so-terceiro.")
 @_comando
-def poder_editar(poder, ataque, acerto, forca, resistido, superado, condicoes, grau_limitado):
-    """Altera os parâmetros de ataque de um efeito.
+def poder_editar(poder, acao, alcance, duracao, reacao, ataque, acerto, forca,
+                 resistido, superado, condicoes, grau_limitado):
+    """Altera ação, alcance, duração e os parâmetros de ataque de um efeito.
 
-    Ex.: poder editar Rajada --acerto 2 --resistido Fortitude"""
-    acoes = pod.acoes_edicao(ataque=ataque, grau_limitado_=grau_limitado, condicoes=condicoes,
+    Ex.: poder editar Rajada --alcance distancia --acerto 2 --resistido Fortitude"""
+    acoes = pod.acoes_edicao(ataque=ataque, duracao_=duracao, acao_=acao, alcance_=alcance,
+                             reacao=reacao, grau_limitado_=grau_limitado, condicoes=condicoes,
                              acerto=acerto, forca=forca, resistido=resistido, superado=superado)
     _poder_editar(poder, f"editar {poder}", acoes)
 

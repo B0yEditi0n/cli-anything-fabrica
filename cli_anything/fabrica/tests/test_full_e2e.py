@@ -370,3 +370,21 @@ class TestPoderesCli:
         assert (toque["ataque"], toque["acao"], toque["alcance"]) == (True, "Padrão", "Perto")
         p = rodar("-f", arq, "poder", "editar", "Soco", "--ataque", ok=False)
         assert "alcance pessoal" in json.loads(p.stdout)["erro"]
+
+    def test_item5_acao_alcance_duracao(self, tmp_path):
+        arq = str(tmp_path / "aad.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "8")
+        raio = dados("-f", arq, "poder", "editar", "Raio", "--alcance", "distancia",
+                     "--acao", "reacao", "--reacao", "quando atacado")
+        # (1 + 1 alcance + 3 reação) × 8
+        assert (raio["alcance"], raio["acao"], raio["reacao"], raio["custo"]) == (
+            "À Distância", "Reação", "quando atacado", 40)
+        p = rodar("-f", arq, "poder", "editar", "Raio", "--duracao", "sustentado", ok=False)
+        assert "não pode ficar Sustentado" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "editar", "Raio", "--alcance", "pessoal", ok=False)
+        assert "não pode ter alcance Pessoal" in json.loads(p.stdout)["erro"]
+        dados("-f", arq, "poder", "adicionar", "Proteção", "-g", "4")
+        prot = dados("-f", arq, "poder", "editar", "Proteção", "--duracao", "sustentado")
+        # Permanente → Sustentado: a ação passa a Livre e o custo não muda
+        assert (prot["duracao"], prot["acao"], prot["custo"]) == ("Sustentado", "Livre", 4)
