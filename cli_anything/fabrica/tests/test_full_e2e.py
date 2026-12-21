@@ -316,3 +316,25 @@ class TestPoderesCli:
         assert dados("-f", arq, "poder", "listar")[0]["custo"] == 13   # 12 + 1 alternativo
         p = rodar("-f", arq, "poder", "graduacao", "Arsenal", "3", ok=False)
         assert "Pacotes não têm graduação" in json.loads(p.stdout)["erro"]
+
+    def test_item3_alvos_de_bonus(self, tmp_path):
+        """Habilidade/Perícia Aumentada e Proteção aplicam os bônus na ficha."""
+        arq = str(tmp_path / "bonus.zip")
+        rodar("ficha", "nova", "-o", arq)
+        forte = dados("-f", arq, "poder", "adicionar", "Habilidade Aumentada", "-n", "Forte",
+                      "-a", "FOR:4", "-a", "agilidade:2")
+        assert (forte["graduacao"], forte["custo"]) == (6, 12)
+        forte = dados("-f", arq, "poder", "alvo", "rm", "Forte", "AGI")
+        assert (forte["graduacao"], forte["custo"]) == (4, 8)
+        dados("-f", arq, "poder", "adicionar", "Proteção", "-g", "3")
+        assert dados("-f", arq, "poder", "graduacao", "Proteção", "5")["alvos"] == ["D004 Proteção +5"]
+        treino = dados("-f", arq, "poder", "adicionar", "Perícia Aumentada", "-a", "Acrobacias:4")
+        assert treino["custo"] == 2
+        p = rodar("-f", arq, "poder", "alvo", "add", "Proteção", "D004", "2", ok=False)
+        assert "graduação" in json.loads(p.stdout)["erro"]
+        a = dados("-f", arq, "ficha", "analisar")
+        hab = {h["id"]: h["total"] for h in a["habilidades"]}
+        assert (hab["FOR"], hab["AGI"]) == (4, 0)
+        assert next(d for d in a["defesas"] if d["id"] == "D004")["total"] == 5
+        assert next(p for p in a["pericias"] if p["id"] == "P001")["total"] == 4
+        assert a["pontos"]["poderes"] == 8 + 5 + 2

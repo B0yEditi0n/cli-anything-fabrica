@@ -506,10 +506,12 @@ def poder_mostrar(poder, completo):
               help="Modificador por id ou nome, opcionalmente com graduações: -m EG010 -m EO003:2")
 @click.option("-o", "--opcao", "opcoes", multiple=True,
               help="Opção de efeitos de escolha, com texto opcional: -o OP01 -o 'OP01:Pedra'")
+@click.option("-a", "--alvo", "alvos", multiple=True,
+              help="Alvo de efeito de bônus (Habilidade/Defesa/Perícia/Vantagem Aumentada): -a FOR:4")
 @click.option("--dentro", help="Pacote que recebe o efeito (índice, nome ou idCriacao).")
 @click.option("-d", "--descricao", help="Descrição do poder.")
 @_comando
-def poder_adicionar(efeito, nome, graduacao, mods, opcoes, dentro, descricao):
+def poder_adicionar(efeito, nome, graduacao, mods, opcoes, alvos, dentro, descricao):
     """Cria um poder a partir de um efeito do catálogo (id ou nome).
 
     Ex.: poder adicionar Dano -n "Rajada" -g 10 -m EO003"""
@@ -527,6 +529,7 @@ def poder_adicionar(efeito, nome, graduacao, mods, opcoes, dentro, descricao):
         acoes.append({"t": "graduacao", "valor": graduacao})
     acoes += pod.opcoes_adicionar(projeto, e["e_id"], opcoes)
     acoes += pod.mods_adicionar(projeto, e["e_id"], mods)
+    acoes += pod.alvos_adicionar(projeto, e, alvos)
     if descricao:
         acoes.append({"t": "descricao", "valor": descricao})
     params = {"efeito": e["e_id"], "nome": nome or e["efeito"], "acoes": acoes}
@@ -534,8 +537,8 @@ def poder_adicionar(efeito, nome, graduacao, mods, opcoes, dentro, descricao):
         params["dentro"] = _ref_pacote(dentro)["idCriacao"]
     r = _editar(f"poder + {params['nome']}", lambda f: _motor("poder-novo", ficha=f, **params))
     saida = pod.resumo(r["poder"], _indice(r["poder"]["idCriacao"]))
-    if e.get("class") == "EfeitoBonus":
-        saida["aviso"] = "Efeitos de bônus precisam ter os alvos configurados no app."
+    if e.get("class") == "EfeitoBonus" and not alvos:
+        saida["aviso"] = "Sem alvos: use `poder alvo add` para escolher o que o efeito aumenta."
     _saida(saida)
 
 
@@ -612,6 +615,34 @@ def poder_pacote_removivel(pacote, valor):
     """Falha Removível de um Pacote de Efeitos: nao, removivel ou facilmente."""
     _ref_pacote(pacote)
     _poder_editar(pacote, f"removível {pacote}", [{"t": "removivel", "valor": pod.removivel(valor)}])
+
+
+# ── poder alvo ────────────────────────────────────────────────────
+@poder.group("alvo")
+def poder_alvo():
+    """Alvos de Habilidade, Defesa, Perícia e Vantagem Aumentada."""
+
+
+@poder_alvo.command("add")
+@click.argument("poder")
+@click.argument("alvo")
+@click.argument("valor", type=int, default=1)
+@_comando
+def poder_alvo_add(poder, alvo, valor):
+    """Adiciona ou altera um alvo. Ex.: poder alvo add "Força Sobre-humana" FOR 4"""
+    e = _efeito_poder(_ref_poder(poder))
+    aid = pod.alvo_id(_projeto(), e, alvo)
+    _poder_editar(poder, f"{poder} + {aid} {valor}", [{"t": "alvo_add", "id": aid, "valor": valor}])
+
+
+@poder_alvo.command("rm")
+@click.argument("poder")
+@click.argument("alvo")
+@_comando
+def poder_alvo_rm(poder, alvo):
+    e = _efeito_poder(_ref_poder(poder))
+    aid = pod.alvo_id(_projeto(), e, alvo)
+    _poder_editar(poder, f"{poder} - {aid}", [{"t": "alvo_rm", "id": aid}])
 
 
 # ── complicações ──────────────────────────────────────────────────
