@@ -544,12 +544,10 @@ def poder_adicionar(efeito, nome, graduacao, mods, opcoes, dentro, descricao):
 @click.argument("graduacao", type=int)
 @_comando
 def poder_graduacao(poder, graduacao):
-    """Muda a graduação de um efeito e recalcula o custo (motor do app)."""
+    """Muda a graduação de um efeito (em qualquer nível) e recalcula o custo."""
     p = _ref_poder(poder)
     if p.get("class") == "PacotesEfeitos":
         raise edicao.EdicaoError("Pacotes não têm graduação; altere um efeito interno (ex.: 0.1)")
-    if not any(p is q for q in _sessao.ficha["poderes"]):
-        raise edicao.EdicaoError("Por ora só efeitos no nível raiz podem ser regraduados pela CLI")
     r = _editar(f"poder {poder} = {graduacao}",
                 lambda f: _motor("poder-graduacao", ficha=f, idCriacao=p["idCriacao"], graduacao=graduacao))
     _mostra_poder(r["poder"])

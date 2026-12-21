@@ -304,3 +304,15 @@ class TestPoderesCli:
         assert custos["Arsenal"] == 11      # 10 + 1 (Ligado vazio custa 0)
         assert custos["Cinto"] == 8         # 10 - 1 a cada 5
         assert dados("-f", arq, "ficha", "analisar")["pontos"]["poderes"] == 19
+
+    def test_item2_graduacao_dentro_de_pacote(self, tmp_path):
+        arq = str(tmp_path / "grad.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Laser", "-g", "10", "--dentro", "Arsenal")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Gelo", "-g", "6", "--dentro", "Arsenal")
+        laser = dados("-f", arq, "poder", "graduacao", "0.0", "12")
+        assert (laser["indice"], laser["graduacao"], laser["custo"]) == ("0.0", 12, 12)
+        assert dados("-f", arq, "poder", "listar")[0]["custo"] == 13   # 12 + 1 alternativo
+        p = rodar("-f", arq, "poder", "graduacao", "Arsenal", "3", ok=False)
+        assert "Pacotes não têm graduação" in json.loads(p.stdout)["erro"]
