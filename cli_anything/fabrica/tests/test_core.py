@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from cli_anything.fabrica.core import catalogo, edicao, project
+from cli_anything.fabrica.core import poderes
 from cli_anything.fabrica.core.session import Sessao, SessaoError
 from cli_anything.fabrica.utils import fabrica_backend
 
@@ -286,6 +287,20 @@ def projeto_falso(tmp_path):
         {"gerais": [{"m_id": "E049", "nome": "Área", "custo_base": 1}]}))
     (tmp_path / "assets/vantagens.json").write_text(json.dumps(
         [{"id": "V021", "nome": "ATAQUE PODEROSO", "graduado": False}]))
+    efeitos = json.loads((tmp_path / "assets/poderes/efeitos.json").read_text())
+    efeitos += [
+        {"e_id": "PB01", "efeito": "Habilidade Aumentada", "custo_base": 2, "acao": 3,
+         "alcance": 0, "duracao": 3, "grupoOpt": "habilidades", "class": "EfeitoBonus"},
+        {"e_id": "E030", "efeito": "Proteção", "custo_base": 1, "acao": 0, "alcance": 0,
+         "duracao": 0, "bonusTamanho": [{"multiplicador": 1, "alvo": "D004"}],
+         "class": "EfeitoCrescimento"},
+        {"e_id": "E020", "efeito": "Imunidade", "acao": 0, "alcance": 0, "duracao": 0,
+         "class": "EfeitoCompra", "opt": [{"ID": "OP01", "desc": "Envelhecimento", "valor": 1},
+                                          {"ID": "OP02", "desc": "Doença", "valor": 2}]},
+    ]
+    (tmp_path / "assets/poderes/efeitos.json").write_text(json.dumps(efeitos))
+    (tmp_path / "assets/habilidades.json").write_text(json.dumps(
+        [{"id": i, "nome": n, "valor": 0} for i, n in edicao.HABILIDADES.items()]))
     return tmp_path
 
 
@@ -326,3 +341,89 @@ class TestBackend:
         monkeypatch.setattr(fabrica_backend.shutil, "which", lambda _: None)
         with pytest.raises(fabrica_backend.BackendError, match="Flutter"):
             fabrica_backend.localizar_flutter()
+
+
+# ── poderes: tradução de argumentos para ações do motor ───────────
+class TestPoderes:
+    def test_acao_alcance_duracao_por_nome_ou_numero(self):
+        assert poderes.acao("Reação") == 4 and poderes.acao("padrao") == 1
+        assert poderes.alcance("à distância") == 2 and poderes.alcance("distancia") == 2
+        assert poderes.alcance("3") == 3
+        assert poderes.duracao("Contínuo") == 4
+        with pytest.raises(edicao.EdicaoError, match="Opções"):
+            poderes.alcance("longe")
+
+    def test_pacote_e_removivel(self):
+        assert poderes.pacote("alternativo") == "P003"
+        assert poderes.pacote("dinâmico") == "P004"
+        assert poderes.pacote("lig") == "P005"
+        assert poderes.pacote("p002") == "P002"
+        assert poderes.removivel("facilmente") == 2 and poderes.removivel("0") == 0
+        with pytest.raises(edicao.EdicaoError):
+            poderes.pacote("caixa")
+        with pytest.raises(edicao.EdicaoError):
+            poderes.removivel("3")
+
+    def test_salvamento_canonico(self):
+        assert poderes.salvamento("resistencia") == "Resistência"
+        assert poderes.salvamento("VONTADE") == "Vontade"
+        assert poderes.salvamento("Percepção") == "Percepção"
+
+    def test_condicao(self):
+        assert poderes.condicao("2:Atordoado") == {"t": "condicao", "grau": 2, "valor": "Atordoado"}
+        with pytest.raises(edicao.EdicaoError, match="GRAU:TEXTO"):
+            poderes.condicao("Tonto")
+
+    def test_ordem_das_acoes_de_edicao(self):
+        acoes = poderes.acoes_edicao(acao_="reacao", alcance_="distancia", duracao_="continuo",
+                                     reacao="ao ser tocado", ataque=True, acerto=2, forca=False,
+                                     resistido="fortitude", grau_limitado_="sem-terceiro",
+                                     condicoes=["1:Tonto"])
+        assert [a["t"] for a in acoes] == ["ataque", "duracao", "acao", "alcance", "reacao",
+                                           "grau_limitado", "condicao", "acerto", "forca",
+                                           "resistido"]
+        assert acoes[-1]["valor"] == "Fortitude"
+        assert poderes.acoes_edicao() == []
+
+    def test_modificadores_por_id_nome_e_texto(self, projeto_falso):
+        acoes = poderes.mods_adicionar(projeto_falso, "E013", ["area:2:cone", "ED001"])
+        assert acoes == [{"t": "mod_add", "id": "E049", "grad": 2, "texto": "cone"},
+                         {"t": "mod_add", "id": "ED001", "grad": 1}]
+        with pytest.raises(edicao.EdicaoError, match="não existe"):
+            poderes.mods_adicionar(projeto_falso, "E013", ["Voo"])
+
+    def test_modificador_do_poder(self):
+        p = {"nome": "R", "modificadores": [{"m_id": "E049", "nome": "Área"}]}
+        assert poderes.modificador_do_poder(p, "área") == "E049"
+        with pytest.raises(edicao.EdicaoError):
+            poderes.modificador_do_poder({"nome": "R", "modificadores": []}, "E049")
+
+    def test_opcoes_por_nome(self, projeto_falso):
+        assert poderes.opcoes_adicionar(projeto_falso, "E020", ["doenca", "OP01:velhice"]) == [
+            {"t": "opt_add", "id": "OP02"}, {"t": "opt_add", "id": "OP01", "texto": "velhice"}]
+        with pytest.raises(edicao.EdicaoError, match="não existe"):
+            poderes.opcao_id(projeto_falso, "E020", "Fogo")
+
+    def test_alvos(self, projeto_falso):
+        hab = poderes.efeito_do_poder(projeto_falso, {"e_id": "PB01"})
+        assert poderes.alvos_adicionar(projeto_falso, hab, ["forca:4", "AGI"]) == [
+            {"t": "alvo_add", "id": "FOR", "valor": 4}, {"t": "alvo_add", "id": "AGI", "valor": 1}]
+        prot = poderes.efeito_do_poder(projeto_falso, {"e_id": "E030"})
+        with pytest.raises(edicao.EdicaoError, match="graduação"):
+            poderes.alvo_id(projeto_falso, prot, "D004")
+
+    def test_resumo(self):
+        pac = {"nome": "Arsenal", "efeito": "Efeitos Alternativos", "class": "PacotesEfeitos",
+               "tipo": "E", "custo": 14, "idCriacao": "A1", "efeitos": [{}, {}]}
+        assert poderes.resumo(pac, "0") == {
+            "indice": "0", "nome": "Arsenal", "efeito": "Efeitos Alternativos", "custo": 14,
+            "idCriacao": "A1", "tipo": "E", "removivel": 0, "efeitos": 2}
+        dano = {"nome": "Raio", "efeito": "Dano", "class": "EfeitoDano", "graduacao": 8,
+                "acao": 1, "alcance": 2, "duracao": 1, "acerto": 2, "resistido": ["Fortitude", ""],
+                "modificadores": [{"m_id": "E049", "nome": "Área", "grad": 1, "text_desc": "cone"}],
+                "custo": 33, "idCriacao": "P1"}
+        r = poderes.resumo(dano)
+        assert r["alcance"] == "À Distância" and r["acerto"] == 2
+        assert r["resistido"] == ["Fortitude"]
+        assert r["modificadores"] == ["E049 Área(1) “cone”"]
+        assert "condicoes" not in r and "alvos" not in r

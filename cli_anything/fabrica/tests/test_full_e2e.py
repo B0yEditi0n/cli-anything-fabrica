@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cli_anything.fabrica.core import project
+from cli_anything.fabrica.core import edicao, project
 from cli_anything.fabrica.utils import fabrica_backend as motor
 
 PROJETO = motor.localizar_projeto()
@@ -204,3 +204,77 @@ class TestFluxos:
         assert tr["custo"] == 6
         p = rodar("-f", arq, "poder", "adicionar", "Imunidade", "-o", "NAOEXISTE", ok=False)
         assert "não existe" in json.loads(p.stdout)["erro"]
+
+
+# ── poderes: pacotes, alvos, ataque, modificadores, duplicar ─────
+def _poder(ficha, nome):
+    for idx, p in edicao.iterar_poderes(ficha["poderes"]):
+        if p.get("nome") == nome:
+            return p
+    raise AssertionError(f"poder {nome} ausente")
+
+
+class TestPoderesMotor:
+    """Regras de poderes direto no motor (um processo só, via `lote`)."""
+
+    def test_lote_pacotes_bonus_e_duplicacao(self):
+        r = motor.executar("lote", ops=[
+            {"op": "nova", "nome": "Lote", "np": 10},
+            {"op": "pacote-novo", "pacote": "P003", "nome": "Arsenal"},                    # 1
+            {"op": "poder-novo", "efeito": "E013", "nome": "Laser", "graduacao": 10,
+             "dentro": "$1"},                                                              # 2
+            {"op": "poder-novo", "efeito": "PB02", "nome": "Escudo", "dentro": "$1",
+             "acoes": [{"t": "alvo_add", "id": "D001", "valor": 5}]},                      # 3
+            {"op": "poder-graduacao", "idCriacao": "$2", "graduacao": 12},                  # 4
+            {"op": "poder-novo", "efeito": "E030", "graduacao": 6},                         # 5
+            {"op": "poder-editar", "idCriacao": "$5",
+             "acoes": [{"t": "graduacao", "valor": 8}]},                                    # 6
+            {"op": "poder-novo", "efeito": "PB04", "nome": "Treino",
+             "acoes": [{"t": "alvo_add", "id": "P001", "valor": 5}]},                      # 7
+            {"op": "poder-novo", "efeito": "PB03", "nome": "Sorte",
+             "acoes": [{"t": "alvo_add", "id": "V001", "valor": 1}]},                      # 8
+            {"op": "poder-duplicar", "idCriacao": "$1", "nome": "Arsenal 2"},               # 9
+            {"op": "analisar"},                                                             # 10
+        ])
+        f, res = r["ficha"], r["resultados"]
+        arsenal, copia = _poder(f, "Arsenal"), _poder(f, "Arsenal 2")
+        # Alternativos: o mais caro (Laser 12) + 1 por alternativo
+        assert arsenal["custo"] == 13 and copia["custo"] == 13
+        escudo = arsenal["efeitos"][1]
+        assert escudo["idArranjo"] == arsenal["idCriacao"]
+        # Cópia: ids novos em tudo, bônus ligado ao arranjo novo
+        ids = {p["idCriacao"] for _, p in edicao.iterar_poderes([arsenal])}
+        ids_copia = {p["idCriacao"] for _, p in edicao.iterar_poderes([copia])}
+        assert not ids & ids_copia
+        assert copia["efeitos"][1]["idArranjo"] == copia["idCriacao"]
+        # Perícia Aumentada: 1 PP a cada 2 graduações
+        assert _poder(f, "Treino")["custo"] == 3
+        assert any(v["id"] == "V001" and v.get("addByPower") for v in f["vantagens"])
+
+        a = res[10]["analise"]
+        total = {d["id"]: d["total"] for d in a["defesas"]}
+        assert total["D004"] == 8                     # Proteção 8
+        assert total["D001"] == 10                    # um Escudo em cada arranjo: os dois valem
+        assert next(p for p in a["pericias"] if p["id"] == "P001")["total"] == 5
+        assert a["pontos"]["poderes"] == 13 + 13 + 8 + 3 + 1
+
+    def test_arquivo_reabre_igual_no_app(self):
+        """O arquivo gerado é lido pelo app (reInit) e devolvido sem mudanças."""
+        r = motor.executar("lote", ops=[
+            {"op": "nova", "nome": "Ida e volta", "np": 10},
+            {"op": "pacote-novo", "pacote": "P001", "nome": "Cinto", "removivel": 1},
+            {"op": "poder-novo", "efeito": "E013", "graduacao": 10, "dentro": "$1",
+             "acoes": [{"t": "alcance", "valor": 2}, {"t": "acerto", "valor": 2},
+                       {"t": "mod_add", "id": "E049", "grad": 1, "texto": "cone"}]},
+            {"op": "poder-novo", "efeito": "E001", "nome": "Sono", "graduacao": 6,
+             "acoes": [{"t": "grau_limitado", "valor": 1},
+                       {"t": "condicao", "grau": 1, "valor": "Tonto"},
+                       {"t": "resistido", "valor": "Vontade"}]},
+            {"op": "poder-novo", "efeito": "PB01", "acoes": [{"t": "alvo_add", "id": "FOR", "valor": 3}]},
+        ])
+        f = r["ficha"]
+        volta = motor.executar("normalizar", ficha=f)["ficha"]
+        assert volta["poderes"] == f["poderes"]
+        assert volta["habilidades"] == f["habilidades"]
+        cinto = f["poderes"][0]
+        assert cinto["removivel"] == 1 and cinto["custo"] == 31 - 6  # 31 - 1 a cada 5
