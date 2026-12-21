@@ -582,6 +582,28 @@ def poder_editar(poder, acao, alcance, duracao, reacao, ataque, acerto, forca,
     _poder_editar(poder, f"editar {poder}", acoes)
 
 
+@poder.command("duplicar")
+@click.argument("poder")
+@click.option("--dentro", help="Pacote de destino (padrão: o mesmo lugar do original).")
+@click.option("--raiz", is_flag=True, help="Cola na lista principal de poderes.")
+@click.option("-n", "--nome", help="Nome da cópia (padrão: o mesmo do original).")
+@_comando
+def poder_duplicar(poder, dentro, raiz, nome):
+    """Copia um poder ou pacote, com ids novos e bônus aplicados (copiar e colar do app)."""
+    if dentro and raiz:
+        raise edicao.EdicaoError("Use --dentro ou --raiz, não os dois")
+    p = _ref_poder(poder)
+    params = {"idCriacao": p["idCriacao"]}
+    if raiz:
+        params["dentro"] = ""
+    elif dentro:
+        params["dentro"] = _ref_pacote(dentro)["idCriacao"]
+    if nome:
+        params["nome"] = nome
+    r = _editar(f"duplicar {poder}", lambda f: _motor("poder-duplicar", ficha=f, **params))
+    _mostra_poder(r["poder"])
+
+
 @poder.command("remover")
 @click.argument("poder")
 @_comando

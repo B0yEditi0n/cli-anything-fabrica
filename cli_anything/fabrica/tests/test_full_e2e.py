@@ -410,3 +410,23 @@ class TestPoderesCli:
         assert dados("-f", arq, "poder", "opcao", "add", "Imune", "Envelhecimento")["graduacao"] == 3
         imune = dados("-f", arq, "poder", "opcao", "rm", "Imune", "Doença")
         assert (imune["graduacao"], imune["opcoes"]) == (1, ["OP01 Envelhecimento"])
+
+    def test_item7_duplicar(self, tmp_path):
+        arq = str(tmp_path / "dup.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "10")
+        dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        copia = dados("-f", arq, "poder", "duplicar", "Raio", "--dentro", "Arsenal", "-n", "Raio Frio")
+        assert (copia["indice"], copia["custo"]) == ("1.0", 10)
+        dados("-f", arq, "poder", "adicionar", "Defesa Aumentada", "-n", "Escudo",
+              "-a", "Esquiva:3", "--dentro", "Arsenal")
+        solto = dados("-f", arq, "poder", "duplicar", "Escudo", "--raiz", "-n", "Escudo Fixo")
+        assert solto["indice"] == "2"
+        dup = dados("-f", arq, "poder", "duplicar", "Arsenal")
+        assert dup["indice"] == "3" and dup["custo"] == 11
+        f, _ = project.carregar(arq)
+        ids = [p["idCriacao"] for _, p in edicao.iterar_poderes(f["poderes"])]
+        assert len(ids) == len(set(ids))
+        esquiva = next(d for d in f["defesas"] if d["id"] == "D001")
+        arranjos = sorted(b["idArranjo"] for b in esquiva["bonus"])
+        assert arranjos == sorted(["", _poder(f, "Arsenal")["idCriacao"], f["poderes"][3]["idCriacao"]])
