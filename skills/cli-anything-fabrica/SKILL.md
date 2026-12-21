@@ -32,8 +32,18 @@ defesa listar | definir DEF N          (Esquiva, Aparar, Fortitude, Vontade; Res
 pericia listar [--treinadas] | definir PERICIA N
 vantagem listar | adicionar VANT [-g N] [-t TEXTO]* | remover VANT | graduar VANT N
 poder listar | mostrar REF | remover REF | renomear REF NOME | descrever REF TEXTO
-poder adicionar EFEITO [-n NOME] [-g N] [-m MOD[:GRAD]]... [-o OPCAO[:TEXTO]]... [-d DESC]*
-poder graduacao REF N*                 (REF = índice "0"/"1.2", nome ou idCriacao)
+poder adicionar EFEITO [-n NOME] [-g N] [-m MOD[:GRAD[:TEXTO]]]... [-o OPCAO[:TEXTO]]...
+               [-a ALVO[:VALOR]]... [--dentro PACOTE] [-d DESC]*
+poder graduacao REF N*                 (REF = índice "0"/"1.2", nome ou idCriacao; qualquer nível)
+poder editar REF [--acao A] [--alcance A] [--duracao D] [--reacao TXT] [--ataque/--sem-ataque]
+               [--acerto N] [--forca/--sem-forca] [--resistido DEF] [--superado DEF]
+               [--condicao GRAU:TXT]... [--grau-limitado nenhum|sem-terceiro|so-primeiro|so-terceiro]*
+poder pacote novo pacote|equipamento|alternativo|dinamico|ligado [-n NOME] [--dentro PAC] [--removivel R]*
+poder pacote removivel PAC nao|removivel|facilmente*
+poder modificador add REF MOD [-g N] [-t TXT] | rm REF MOD | grad REF MOD N | texto REF MOD TXT*
+poder opcao add REF OPCAO [-t TXT] | rm REF OPCAO | texto REF OPCAO TXT*
+poder alvo add REF ALVO [VALOR] | rm REF ALVO*   (Habilidade/Defesa/Perícia/Vantagem Aumentada)
+poder duplicar REF [--dentro PAC | --raiz] [-n NOME]*
 complicacao listar | adicionar TITULO [DESC] | remover I
 progressao listar | adicionar TITULO [--pp N] [--np N] [--data AAAA-MM-DD] | remover I | ativar I [--nao]
 ofensiva [--desarmado/--sem-desarmado] [--arremesso/--sem-arremesso]
@@ -51,6 +61,10 @@ cli-anything-fabrica --json -f $F ficha nova -n Aurora --np 10
 cli-anything-fabrica --json -f $F habilidade definir Luta 6
 cli-anything-fabrica --json catalogo efeitos dano            # → E013
 cli-anything-fabrica --json -f $F poder adicionar E013 -n "Rajada" -g 10
+cli-anything-fabrica --json -f $F poder editar Rajada --alcance distancia --acerto 2
+cli-anything-fabrica --json -f $F poder pacote novo alternativo -n Arsenal
+cli-anything-fabrica --json -f $F poder duplicar Rajada --dentro Arsenal -n "Rajada Fria"
+cli-anything-fabrica --json -f $F poder adicionar Proteção -g 6
 cli-anything-fabrica --json -f $F vantagem adicionar V013 -g 2
 cli-anything-fabrica --json -f $F ficha analisar
 cli-anything-fabrica --json -f $F ficha validar --estrito

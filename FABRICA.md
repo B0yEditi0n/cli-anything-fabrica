@@ -39,11 +39,30 @@ ofensiva       {desarmado, arremesso}
 | `core/edicao.py` | atribuições diretas (sem custo envolvido) |
 | `core/catalogo.py` | leitura de `assets/*.json` |
 | `utils/fabrica_backend.py` | roda `dart/motor_cli_test.dart` com `flutter test` no projeto |
-| `dart/motor_cli_test.dart` | ponte: `nova`, `normalizar`, `analisar`, `poder-novo`, `poder-graduacao`, `vantagem-nova`, `pdf`, `importar-poder-supremo` |
+| `core/poderes.py` | traduz argumentos de poder (nomes de ação/alcance, `ID:grad:texto`, alvos) em ações do motor |
+| `dart/motor_cli_test.dart` | ponte: `nova`, `normalizar`, `analisar`, `poder-novo`, `pacote-novo`, `poder-editar`, `poder-graduacao`, `poder-duplicar`, `vantagem-nova`, `pdf`, `importar-poder-supremo`, `lote` |
 
 O runner é copiado para `<projeto>/.dart_tool/cli_anything_fabrica/` (ignorado pelo git) e recebe
 o pedido por arquivo JSON (`FABRICA_CLI_REQ`), devolvendo a resposta em outro arquivo.
 Assim nada é acrescentado à pasta `test/` do app e o `flutter test` normal não muda.
+
+### Edição de poderes
+
+`poder-editar` localiza o poder pelo `idCriacao` em qualquer nível da árvore de pacotes,
+reinstancia a classe do efeito (`Efeito.init`) e aplica uma lista de ações com os métodos do
+próprio app: `graduacao`, `acao`/`alcance`/`duracao` (`alteraAcao`… — o que o app recusa, a CLI
+recusa com a regra), `reacao`, `ataque` (`definirComoAtaque`), `acerto`, `forca`, `resistido`,
+`superado`, `condicao`, `grau_limitado`, `mod_add|rm|grad|texto`, `opt_add|rm|texto`,
+`alvo_add|rm` (`EfeitoBonus.addBonus`/`returnBonusList`, que gravam os bônus na ficha),
+`descricao`, `nome` e, em pacotes, `removivel`. Depois grava o custo dos pacotes acima.
+
+- Pacotes novos seguem o aninhamento do app: Alternativos (E/D) aceitam só Ligados; Pacote de
+  Efeitos e Equipamento aceitam Alternativos, Dinâmicos e Ligados; Ligados só efeitos.
+- Efeitos de bônus dentro de arranjos (E, D, L) recebem o `idArranjo` do pacote
+  (`PacotesEfeitos.addPoder`). Crescimento e Proteção refazem os bônus a cada graduação.
+- `poder-duplicar` usa `AreaDeCopia` (copiar e colar do app): ids novos e bônus aplicados.
+- `lote` roda várias operações num só `flutter test` (usado pelos testes; `"$N"` em
+  `idCriacao`/`dentro` aponta para o poder criado pela operação N).
 
 ## SOP para agentes
 

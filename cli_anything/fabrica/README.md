@@ -67,7 +67,11 @@ Modo interativo (REPL, com desfazer/refazer): `cli-anything-fabrica` ou `cli-any
 | `defesa` | `listar`, `definir` |
 | `pericia` | `listar`, `definir` |
 | `vantagem` | `listar`, `adicionar`*, `remover`, `graduar` |
-| `poder` | `listar`, `mostrar`, `adicionar`*, `graduacao`*, `remover`, `renomear`, `descrever` |
+| `poder` | `listar`, `mostrar`, `adicionar`*, `graduacao`*, `editar`*, `duplicar`*, `remover`, `renomear`, `descrever` |
+| `poder pacote` | `novo`*, `removivel`* |
+| `poder modificador` | `add`*, `rm`*, `grad`*, `texto`* |
+| `poder opcao` | `add`*, `rm`*, `texto`* |
+| `poder alvo` | `add`*, `rm`* |
 | `complicacao` | `listar`, `adicionar`, `remover` |
 | `progressao` | `listar`, `adicionar`, `remover`, `ativar [--nao]` |
 | `ofensiva` | `--desarmado/--sem-desarmado`, `--arremesso/--sem-arremesso` |
@@ -84,9 +88,8 @@ Habilidades, perícias, defesas e vantagens aceitam id (`FOR`, `P008`, `D001`, `
 
 ### Limitações
 
-- Pacotes de efeitos (arranjos, equipamentos) e alvos de efeitos de bônus (Característica Aumentada,
-  Crescimento) ainda são montados no app; a CLI lê, valida, lista e remove esses poderes.
-- `poder graduacao` só altera efeitos no nível raiz.
+- A marca "dinâmico" por efeito em arranjos dinâmicos não é editada (sem ela, todos contam como
+  dinâmicos, como no app). Formas (tipo `F`) não são criadas, como no app.
 
 ## Testes
 

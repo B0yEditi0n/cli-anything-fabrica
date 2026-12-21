@@ -4,8 +4,8 @@
 
 | Arquivo | Testes | Escopo |
 |---|---|---|
-| `test_core.py` | 41 | unidades com dados sintéticos, sem Flutter |
-| `test_full_e2e.py` | 14 | motor real do app (flutter test) + comando instalado via subprocess |
+| `test_core.py` | 51 | unidades com dados sintéticos, sem Flutter |
+| `test_full_e2e.py` | 23 | motor real do app (flutter test) + comando instalado via subprocess |
 
 ### Unidades (`test_core.py`)
 
@@ -32,6 +32,28 @@
 - Erros claros com código 1; REPL com desfazer e salvar; catálogo real; efeitos com opções
   (Imunidade soma opções na graduação; Transformar define o custo-base).
 
+### Poderes (itens 1–7)
+
+- **Unidades** (`TestPoderes`): nomes de ação/alcance/duração (com e sem acento ou número),
+  tipos de pacote e removível, salvamento canônico, `GRAU:TEXTO`, ordem das ações de
+  `poder editar`, `-m ID:GRAD:TEXTO` por id ou nome, opções e alvos por nome, resumo.
+- **Motor** (`TestPoderesMotor`, um `lote` só): arranjo com efeito e Defesa Aumentada
+  (`idArranjo`), regraduação interna, Proteção 6→8 na Resistência, Perícia Aumentada (½ PP por
+  graduação), Vantagem Aumentada concedendo a vantagem, duplicação de pacote com ids novos;
+  ficha gerada passa por `normalizar` (reInit do app) sem nenhuma diferença.
+- **CLI** (`TestPoderesCli`, um teste por item):
+  1. pacotes: alternativo, ligado aninhado, recusa de aninhamento, efeito como destino,
+     removível (−1 a cada 5) e custos no `listar`/`analisar`;
+  2. graduação dentro de pacote recalcula efeito e arranjo; pacote recusa graduação;
+  3. alvos: Habilidade Aumentada `-a`, `alvo rm`, Proteção acompanha a graduação, Perícia
+     Aumentada, recusa de alvo em Proteção, totais no `analisar`;
+  4. acerto, Baseado em Força, Fortitude, Aflição (grau limitado, condições, salvamento e
+     superação), efeito pessoal como ataque e as recusas do motor;
+  5. alcance, ação Reação com gatilho, duração inválida recusada, Proteção sustentada;
+  6. modificadores: grad, add, texto, rm, limite e duplicado; opções add/rm;
+  7. duplicar no mesmo lugar, dentro de pacote, para a raiz e pacote inteiro, com ids únicos e
+     bônus ligados ao arranjo certo.
+
 Rodar:
 
 ```bash
@@ -40,69 +62,20 @@ CLI_ANYTHING_FORCE_INSTALLED=1 python -m pytest cli_anything/fabrica/tests/ -v -
 
 ## Resultado
 
+Rodada em 2026-12-21 (Windows, Flutter local), branch `melhoria-poderes`:
+
 ```
-cli_anything/fabrica/tests/test_core.py::TestProject::test_zip_roundtrip PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_json_roundtrip PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_sem_extensao_vira_zip PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_aspas_no_nome PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_estrutura_invalida PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_portfolio_poder_supremo_recusado PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_arquivo_inexistente PASSED
-cli_anything/fabrica/tests/test_core.py::TestProject::test_resumo_conta_pacotes PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_habilidade_por_id_nome_e_prefixo PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_habilidade_ambigua PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_habilidade_valor_invalido PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_ausente_zera PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_resistencia_nao_comprada PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_pericia_sem_acento PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_np PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_vantagens PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_vantagem_de_poder_nao_removida PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_listar_poderes_indices PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_achar_poder PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_remover_pacote_limpa_bonus PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_renomear_descrever PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_complicacoes PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_progressao PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_progressao_descricao_truncada PASSED
-cli_anything/fabrica/tests/test_core.py::TestEdicao::test_ofensiva PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_sem_ficha PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_undo_redo PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_nova_edicao_limpa_refazer PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_undo_pesado PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_resultado_com_ficha_substitui PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_salvar_e_reabrir PASSED
-cli_anything/fabrica/tests/test_core.py::TestSessao::test_salvar_sem_destino PASSED
-cli_anything/fabrica/tests/test_core.py::TestCatalogo::test_efeitos_busca PASSED
-cli_anything/fabrica/tests/test_core.py::TestCatalogo::test_modificadores_proprios_primeiro PASSED
-cli_anything/fabrica/tests/test_core.py::TestCatalogo::test_vantagens_sem_acento PASSED
-cli_anything/fabrica/tests/test_core.py::TestCatalogo::test_catalogo_desconhecido PASSED
-cli_anything/fabrica/tests/test_core.py::TestBackend::test_localiza_projeto_explicito PASSED
-cli_anything/fabrica/tests/test_core.py::TestBackend::test_localiza_por_variavel PASSED
-cli_anything/fabrica/tests/test_core.py::TestBackend::test_runner_existe PASSED
-cli_anything/fabrica/tests/test_core.py::TestBackend::test_instala_runner PASSED
-cli_anything/fabrica/tests/test_core.py::TestBackend::test_flutter_ausente PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestMotor::test_nova_ficha_tem_formato_do_app PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestMotor::test_analise_em_branco PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestMotor::test_operacao_invalida_falha PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_heroi_completo PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_validacao_pericia_acima_do_limite PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_pontos_acima_do_orcamento PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_progressao_aumenta_np_e_pp PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_importar_poder_supremo PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_normalizar_preserva PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_remover_e_listar PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_erros_claros PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_repl_desfazer PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_catalogo_real PASSED
-cli_anything/fabrica/tests/test_full_e2e.py::TestFluxos::test_efeito_com_opcoes PASSED
-======================== 55 passed in 182.84s (0:03:02) ========================
+test_core.py       51 passed
+test_full_e2e.py   22 passed, 1 failed (test_repl_desfazer, ver abaixo)
+================== 1 failed, 73 passed in 844.73s (0:14:04) ===================
 ```
 
-**55 testes, 100% aprovados, ~3 min** (cada chamada ao motor ≈5 s; a primeira compila o app).
+`test_repl_desfazer` falha só neste ambiente: o `prompt_toolkit` levanta
+`NoConsoleScreenBufferError` porque o processo não tem console do Windows (terminal do agente).
+O erro nasce em `repl_skin.create_prompt_session()`, que estas mudanças não tocam; rode-o
+num console real (`cmd.exe`/Windows Terminal) para confirmar.
 
 ## Lacunas de cobertura
 
-- Montagem de pacotes/arranjos e alvos de efeitos de bônus não são feitas pela CLI (só leitura/remoção).
-- `poder graduacao` em efeitos dentro de pacotes não é suportado.
+- A marca "dinâmico" por efeito em arranjos dinâmicos não é editada pela CLI.
 - O PDF é verificado por assinatura e tamanho, não pelo conteúdo visual.
