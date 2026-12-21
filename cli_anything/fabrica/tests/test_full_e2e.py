@@ -338,3 +338,35 @@ class TestPoderesCli:
         assert next(d for d in a["defesas"] if d["id"] == "D004")["total"] == 5
         assert next(p for p in a["pericias"] if p["id"] == "P001")["total"] == 4
         assert a["pontos"]["poderes"] == 8 + 5 + 2
+
+    def test_item4_parametros_de_ataque(self, tmp_path):
+        """Acerto, Baseado em Força, salvamento, condições da Aflição e efeito pessoal como ataque."""
+        arq = str(tmp_path / "atk.zip")
+        rodar("ficha", "nova", "-o", arq)
+        rodar("-f", arq, "habilidade", "definir", "FOR", "4")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Soco", "-g", "8")
+        soco = dados("-f", arq, "poder", "editar", "Soco", "--acerto", "2",
+                     "--resistido", "fortitude", "--forca")
+        # 1 × 8 + 1 (acerto) − 4 (Força) + 8 (Fortitude)
+        assert soco["custo"] == 13 and soco["resistido"] == ["Fortitude"]
+        assert soco["acerto"] == 2 and soco["baseado_em_forca"] is True
+        p = rodar("-f", arq, "poder", "editar", "Soco", "--resistido", "Esquiva", ok=False)
+        assert "Resistência, Vontade, Fortitude" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Aflição", "-n", "Sono", "-g", "6")
+        sono = dados("-f", arq, "poder", "editar", "Sono", "--grau-limitado", "sem-terceiro",
+                     "--condicao", "1:Tonto", "--condicao", "2:Atordoado",
+                     "--resistido", "vontade", "--superado", "fortitude")
+        assert sono["custo"] == 3
+        assert sono["condicoes"] == ["Tonto", "Atordoado", ""]
+        assert sono["resistido"] == ["Vontade", "Fortitude"]
+        p = rodar("-f", arq, "poder", "editar", "Sono", "--condicao", "3:Paralisado", ok=False)
+        assert "3º grau" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "editar", "Sono", "--forca", ok=False)
+        assert "Baseado em Força" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Imunidade", "-n", "Toque", "-o", "OP01")
+        toque = dados("-f", arq, "poder", "editar", "Toque", "--ataque")
+        assert (toque["ataque"], toque["acao"], toque["alcance"]) == (True, "Padrão", "Perto")
+        p = rodar("-f", arq, "poder", "editar", "Soco", "--ataque", ok=False)
+        assert "alcance pessoal" in json.loads(p.stdout)["erro"]

@@ -556,6 +556,26 @@ def poder_graduacao(poder, graduacao):
     _mostra_poder(r["poder"])
 
 
+@poder.command("editar")
+@click.argument("poder")
+@click.option("--ataque/--sem-ataque", default=None, help="Efeito pessoal usado como ataque.")
+@click.option("--acerto", type=int, help="Bônus de acerto do ataque (Acurado).")
+@click.option("--forca/--sem-forca", default=None, help="Dano baseado em Força.")
+@click.option("--resistido", help="Defesa de salvamento (Dano: Resistência, Vontade ou Fortitude).")
+@click.option("--superado", help="Defesa que supera o efeito (efeitos ofensivos, exceto Dano).")
+@click.option("--condicao", "condicoes", multiple=True, help="Condição da Aflição: --condicao '1:Tonto'")
+@click.option("--grau-limitado", type=click.Choice(list(pod.GRAUS_LIMITADOS)),
+              help="Aflição: nenhum, sem-terceiro, so-primeiro ou so-terceiro.")
+@_comando
+def poder_editar(poder, ataque, acerto, forca, resistido, superado, condicoes, grau_limitado):
+    """Altera os parâmetros de ataque de um efeito.
+
+    Ex.: poder editar Rajada --acerto 2 --resistido Fortitude"""
+    acoes = pod.acoes_edicao(ataque=ataque, grau_limitado_=grau_limitado, condicoes=condicoes,
+                             acerto=acerto, forca=forca, resistido=resistido, superado=superado)
+    _poder_editar(poder, f"editar {poder}", acoes)
+
+
 @poder.command("remover")
 @click.argument("poder")
 @_comando
