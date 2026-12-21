@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cli_anything.fabrica.core import project
+from cli_anything.fabrica.core import edicao, project
 from cli_anything.fabrica.utils import fabrica_backend as motor
 
 PROJETO = motor.localizar_projeto()
@@ -204,3 +204,229 @@ class TestFluxos:
         assert tr["custo"] == 6
         p = rodar("-f", arq, "poder", "adicionar", "Imunidade", "-o", "NAOEXISTE", ok=False)
         assert "não existe" in json.loads(p.stdout)["erro"]
+
+
+# ── poderes: pacotes, alvos, ataque, modificadores, duplicar ─────
+def _poder(ficha, nome):
+    for idx, p in edicao.iterar_poderes(ficha["poderes"]):
+        if p.get("nome") == nome:
+            return p
+    raise AssertionError(f"poder {nome} ausente")
+
+
+class TestPoderesMotor:
+    """Regras de poderes direto no motor (um processo só, via `lote`)."""
+
+    def test_lote_pacotes_bonus_e_duplicacao(self):
+        r = motor.executar("lote", ops=[
+            {"op": "nova", "nome": "Lote", "np": 10},
+            {"op": "pacote-novo", "pacote": "P003", "nome": "Arsenal"},                    # 1
+            {"op": "poder-novo", "efeito": "E013", "nome": "Laser", "graduacao": 10,
+             "dentro": "$1"},                                                              # 2
+            {"op": "poder-novo", "efeito": "PB02", "nome": "Escudo", "dentro": "$1",
+             "acoes": [{"t": "alvo_add", "id": "D001", "valor": 5}]},                      # 3
+            {"op": "poder-graduacao", "idCriacao": "$2", "graduacao": 12},                  # 4
+            {"op": "poder-novo", "efeito": "E030", "graduacao": 6},                         # 5
+            {"op": "poder-editar", "idCriacao": "$5",
+             "acoes": [{"t": "graduacao", "valor": 8}]},                                    # 6
+            {"op": "poder-novo", "efeito": "PB04", "nome": "Treino",
+             "acoes": [{"t": "alvo_add", "id": "P001", "valor": 5}]},                      # 7
+            {"op": "poder-novo", "efeito": "PB03", "nome": "Sorte",
+             "acoes": [{"t": "alvo_add", "id": "V001", "valor": 1}]},                      # 8
+            {"op": "poder-duplicar", "idCriacao": "$1", "nome": "Arsenal 2"},               # 9
+            {"op": "analisar"},                                                             # 10
+        ])
+        f, res = r["ficha"], r["resultados"]
+        arsenal, copia = _poder(f, "Arsenal"), _poder(f, "Arsenal 2")
+        # Alternativos: o mais caro (Laser 12) + 1 por alternativo
+        assert arsenal["custo"] == 13 and copia["custo"] == 13
+        escudo = arsenal["efeitos"][1]
+        assert escudo["idArranjo"] == arsenal["idCriacao"]
+        # Cópia: ids novos em tudo, bônus ligado ao arranjo novo
+        ids = {p["idCriacao"] for _, p in edicao.iterar_poderes([arsenal])}
+        ids_copia = {p["idCriacao"] for _, p in edicao.iterar_poderes([copia])}
+        assert not ids & ids_copia
+        assert copia["efeitos"][1]["idArranjo"] == copia["idCriacao"]
+        # Perícia Aumentada: 1 PP a cada 2 graduações
+        assert _poder(f, "Treino")["custo"] == 3
+        assert any(v["id"] == "V001" and v.get("addByPower") for v in f["vantagens"])
+
+        a = res[10]["analise"]
+        total = {d["id"]: d["total"] for d in a["defesas"]}
+        assert total["D004"] == 8                     # Proteção 8
+        assert total["D001"] == 10                    # um Escudo em cada arranjo: os dois valem
+        assert next(p for p in a["pericias"] if p["id"] == "P001")["total"] == 5
+        assert a["pontos"]["poderes"] == 13 + 13 + 8 + 3 + 1
+
+    def test_arquivo_reabre_igual_no_app(self):
+        """O arquivo gerado é lido pelo app (reInit) e devolvido sem mudanças."""
+        r = motor.executar("lote", ops=[
+            {"op": "nova", "nome": "Ida e volta", "np": 10},
+            {"op": "pacote-novo", "pacote": "P001", "nome": "Cinto", "removivel": 1},
+            {"op": "poder-novo", "efeito": "E013", "graduacao": 10, "dentro": "$1",
+             "acoes": [{"t": "alcance", "valor": 2}, {"t": "acerto", "valor": 2},
+                       {"t": "mod_add", "id": "E049", "grad": 1, "texto": "cone"}]},
+            {"op": "poder-novo", "efeito": "E001", "nome": "Sono", "graduacao": 6,
+             "acoes": [{"t": "grau_limitado", "valor": 1},
+                       {"t": "condicao", "grau": 1, "valor": "Tonto"},
+                       {"t": "resistido", "valor": "Vontade"}]},
+            {"op": "poder-novo", "efeito": "PB01", "acoes": [{"t": "alvo_add", "id": "FOR", "valor": 3}]},
+        ])
+        f = r["ficha"]
+        volta = motor.executar("normalizar", ficha=f)["ficha"]
+        assert volta["poderes"] == f["poderes"]
+        assert volta["habilidades"] == f["habilidades"]
+        cinto = f["poderes"][0]
+        assert cinto["removivel"] == 1 and cinto["custo"] == 31 - 6  # 31 - 1 a cada 5
+
+
+class TestPoderesCli:
+    def test_item1_pacotes(self, tmp_path):
+        """Pacotes: arranjo, ligados aninhados, recusa de aninhamento, removível."""
+        arq = str(tmp_path / "pac.zip")
+        rodar("ficha", "nova", "-o", arq)
+        pac = dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        assert (pac["indice"], pac["tipo"]) == ("0", "E")
+        laser = dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Laser", "-g", "10",
+                      "--dentro", "Arsenal")
+        assert laser["indice"] == "0.0"
+        lig = dados("-f", arq, "poder", "pacote", "novo", "ligado", "-n", "Combo", "--dentro", "0")
+        assert lig["indice"] == "0.1"
+        p = rodar("-f", arq, "poder", "pacote", "novo", "alternativo", "--dentro", "Arsenal", ok=False)
+        assert p.returncode == 1 and "Efeitos Ligados" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "adicionar", "Dano", "--dentro", "Laser", ok=False)
+        assert "não é um pacote" in json.loads(p.stdout)["erro"]
+        cinto = dados("-f", arq, "poder", "pacote", "novo", "pacote", "-n", "Cinto",
+                      "--removivel", "removivel")
+        assert cinto["removivel"] == 1
+        dados("-f", arq, "poder", "adicionar", "Dano", "-g", "10", "--dentro", "Cinto")
+        custos = {p["nome"]: p["custo"] for p in dados("-f", arq, "poder", "listar")}
+        assert custos["Arsenal"] == 11      # 10 + 1 (Ligado vazio custa 0)
+        assert custos["Cinto"] == 8         # 10 - 1 a cada 5
+        assert dados("-f", arq, "ficha", "analisar")["pontos"]["poderes"] == 19
+
+    def test_item2_graduacao_dentro_de_pacote(self, tmp_path):
+        arq = str(tmp_path / "grad.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Laser", "-g", "10", "--dentro", "Arsenal")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Gelo", "-g", "6", "--dentro", "Arsenal")
+        laser = dados("-f", arq, "poder", "graduacao", "0.0", "12")
+        assert (laser["indice"], laser["graduacao"], laser["custo"]) == ("0.0", 12, 12)
+        assert dados("-f", arq, "poder", "listar")[0]["custo"] == 13   # 12 + 1 alternativo
+        p = rodar("-f", arq, "poder", "graduacao", "Arsenal", "3", ok=False)
+        assert "Pacotes não têm graduação" in json.loads(p.stdout)["erro"]
+
+    def test_item3_alvos_de_bonus(self, tmp_path):
+        """Habilidade/Perícia Aumentada e Proteção aplicam os bônus na ficha."""
+        arq = str(tmp_path / "bonus.zip")
+        rodar("ficha", "nova", "-o", arq)
+        forte = dados("-f", arq, "poder", "adicionar", "Habilidade Aumentada", "-n", "Forte",
+                      "-a", "FOR:4", "-a", "agilidade:2")
+        assert (forte["graduacao"], forte["custo"]) == (6, 12)
+        forte = dados("-f", arq, "poder", "alvo", "rm", "Forte", "AGI")
+        assert (forte["graduacao"], forte["custo"]) == (4, 8)
+        dados("-f", arq, "poder", "adicionar", "Proteção", "-g", "3")
+        assert dados("-f", arq, "poder", "graduacao", "Proteção", "5")["alvos"] == ["D004 Proteção +5"]
+        treino = dados("-f", arq, "poder", "adicionar", "Perícia Aumentada", "-a", "Acrobacias:4")
+        assert treino["custo"] == 2
+        p = rodar("-f", arq, "poder", "alvo", "add", "Proteção", "D004", "2", ok=False)
+        assert "graduação" in json.loads(p.stdout)["erro"]
+        a = dados("-f", arq, "ficha", "analisar")
+        hab = {h["id"]: h["total"] for h in a["habilidades"]}
+        assert (hab["FOR"], hab["AGI"]) == (4, 0)
+        assert next(d for d in a["defesas"] if d["id"] == "D004")["total"] == 5
+        assert next(p for p in a["pericias"] if p["id"] == "P001")["total"] == 4
+        assert a["pontos"]["poderes"] == 8 + 5 + 2
+
+    def test_item4_parametros_de_ataque(self, tmp_path):
+        """Acerto, Baseado em Força, salvamento, condições da Aflição e efeito pessoal como ataque."""
+        arq = str(tmp_path / "atk.zip")
+        rodar("ficha", "nova", "-o", arq)
+        rodar("-f", arq, "habilidade", "definir", "FOR", "4")
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Soco", "-g", "8")
+        soco = dados("-f", arq, "poder", "editar", "Soco", "--acerto", "2",
+                     "--resistido", "fortitude", "--forca")
+        # 1 × 8 + 1 (acerto) − 4 (Força) + 8 (Fortitude)
+        assert soco["custo"] == 13 and soco["resistido"] == ["Fortitude"]
+        assert soco["acerto"] == 2 and soco["baseado_em_forca"] is True
+        p = rodar("-f", arq, "poder", "editar", "Soco", "--resistido", "Esquiva", ok=False)
+        assert "Resistência, Vontade, Fortitude" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Aflição", "-n", "Sono", "-g", "6")
+        sono = dados("-f", arq, "poder", "editar", "Sono", "--grau-limitado", "sem-terceiro",
+                     "--condicao", "1:Tonto", "--condicao", "2:Atordoado",
+                     "--resistido", "vontade", "--superado", "fortitude")
+        assert sono["custo"] == 3
+        assert sono["condicoes"] == ["Tonto", "Atordoado", ""]
+        assert sono["resistido"] == ["Vontade", "Fortitude"]
+        p = rodar("-f", arq, "poder", "editar", "Sono", "--condicao", "3:Paralisado", ok=False)
+        assert "3º grau" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "editar", "Sono", "--forca", ok=False)
+        assert "Baseado em Força" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Imunidade", "-n", "Toque", "-o", "OP01")
+        toque = dados("-f", arq, "poder", "editar", "Toque", "--ataque")
+        assert (toque["ataque"], toque["acao"], toque["alcance"]) == (True, "Padrão", "Perto")
+        p = rodar("-f", arq, "poder", "editar", "Soco", "--ataque", ok=False)
+        assert "alcance pessoal" in json.loads(p.stdout)["erro"]
+
+    def test_item5_acao_alcance_duracao(self, tmp_path):
+        arq = str(tmp_path / "aad.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "8")
+        raio = dados("-f", arq, "poder", "editar", "Raio", "--alcance", "distancia",
+                     "--acao", "reacao", "--reacao", "quando atacado")
+        # (1 + 1 alcance + 3 reação) × 8
+        assert (raio["alcance"], raio["acao"], raio["reacao"], raio["custo"]) == (
+            "À Distância", "Reação", "quando atacado", 40)
+        p = rodar("-f", arq, "poder", "editar", "Raio", "--duracao", "sustentado", ok=False)
+        assert "não pode ficar Sustentado" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "editar", "Raio", "--alcance", "pessoal", ok=False)
+        assert "não pode ter alcance Pessoal" in json.loads(p.stdout)["erro"]
+        dados("-f", arq, "poder", "adicionar", "Proteção", "-g", "4")
+        prot = dados("-f", arq, "poder", "editar", "Proteção", "--duracao", "sustentado")
+        # Permanente → Sustentado: a ação passa a Livre e o custo não muda
+        assert (prot["duracao"], prot["acao"], prot["custo"]) == ("Sustentado", "Livre", 4)
+
+    def test_item6_modificadores_e_opcoes(self, tmp_path):
+        """Editar extras, falhas e opções depois de criar o efeito."""
+        arq = str(tmp_path / "mod.zip")
+        rodar("ficha", "nova", "-o", arq)
+        raio = dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "10", "-m", "Área:1:cone")
+        assert raio["custo"] == 20 and raio["modificadores"] == ["E049 Área(1) “cone”"]
+        assert dados("-f", arq, "poder", "modificador", "grad", "Raio", "area", "2")["custo"] == 30
+        assert dados("-f", arq, "poder", "modificador", "add", "Raio", "Penetrante", "-g", "3")["custo"] == 33
+        raio = dados("-f", arq, "poder", "modificador", "texto", "Raio", "Área", "linha")
+        assert "E049 Área(2) “linha”" in raio["modificadores"]
+        raio = dados("-f", arq, "poder", "modificador", "rm", "Raio", "Área")
+        assert raio["custo"] == 13 and raio["modificadores"] == ["E023 Penetrante(3)"]
+        p = rodar("-f", arq, "poder", "modificador", "grad", "Raio", "Penetrante", "11", ok=False)
+        assert "aceita de 1 a 10" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "modificador", "add", "Raio", "Penetrante", ok=False)
+        assert "já tem" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Imunidade", "-n", "Imune", "-o", "Doença")
+        assert dados("-f", arq, "poder", "opcao", "add", "Imune", "Envelhecimento")["graduacao"] == 3
+        imune = dados("-f", arq, "poder", "opcao", "rm", "Imune", "Doença")
+        assert (imune["graduacao"], imune["opcoes"]) == (1, ["OP01 Envelhecimento"])
+
+    def test_item7_duplicar(self, tmp_path):
+        arq = str(tmp_path / "dup.zip")
+        rodar("ficha", "nova", "-o", arq)
+        dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "10")
+        dados("-f", arq, "poder", "pacote", "novo", "alternativo", "-n", "Arsenal")
+        copia = dados("-f", arq, "poder", "duplicar", "Raio", "--dentro", "Arsenal", "-n", "Raio Frio")
+        assert (copia["indice"], copia["custo"]) == ("1.0", 10)
+        dados("-f", arq, "poder", "adicionar", "Defesa Aumentada", "-n", "Escudo",
+              "-a", "Esquiva:3", "--dentro", "Arsenal")
+        solto = dados("-f", arq, "poder", "duplicar", "Escudo", "--raiz", "-n", "Escudo Fixo")
+        assert solto["indice"] == "2"
+        dup = dados("-f", arq, "poder", "duplicar", "Arsenal")
+        assert dup["indice"] == "3" and dup["custo"] == 11
+        f, _ = project.carregar(arq)
+        ids = [p["idCriacao"] for _, p in edicao.iterar_poderes(f["poderes"])]
+        assert len(ids) == len(set(ids))
+        esquiva = next(d for d in f["defesas"] if d["id"] == "D001")
+        arranjos = sorted(b["idArranjo"] for b in esquiva["bonus"])
+        assert arranjos == sorted(["", _poder(f, "Arsenal")["idCriacao"], f["poderes"][3]["idCriacao"]])

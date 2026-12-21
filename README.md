@@ -118,6 +118,16 @@ cli-anything-fabrica catalogo vantagens ataque
 cli-anything-fabrica -f $F poder adicionar Dano -n "Rajada Solar" -g 10 -m E049
 cli-anything-fabrica -f $F poder adicionar Imunidade -n "Corpo Solar" -o OP01 -o OP02
 cli-anything-fabrica -f $F poder adicionar Transformar -g 3 -o "OP01:Pedra em ouro"
+cli-anything-fabrica -f $F poder editar "Rajada Solar" --alcance distancia --acerto 2 --resistido Fortitude
+cli-anything-fabrica -f $F poder modificador add "Rajada Solar" Penetrante -g 5
+cli-anything-fabrica -f $F poder adicionar "Habilidade Aumentada" -n "Força Solar" -a FOR:4
+cli-anything-fabrica -f $F poder adicionar Proteção -g 6
+
+# Pacotes: arranjo de efeitos alternativos com efeitos dentro
+cli-anything-fabrica -f $F poder pacote novo alternativo -n "Arsenal Solar"
+cli-anything-fabrica -f $F poder adicionar Dano -n "Lança" -g 10 --dentro "Arsenal Solar"
+cli-anything-fabrica -f $F poder duplicar "Lança" -n "Lança Fria"
+cli-anything-fabrica -f $F poder graduacao 0.1 8
 cli-anything-fabrica -f $F vantagem adicionar "Ataque Corpo-a-Corpo" -g 2
 
 # Complicações e progressão
@@ -178,8 +188,15 @@ Comandos marcados com **\*** usam o motor do app (Flutter).
 | `vantagem adicionar VANT [-g N] [-t TEXTO]` \* | Do catálogo (id ou nome) |
 | `vantagem remover VANT` / `graduar VANT N` | |
 | `poder listar` / `mostrar REF` | REF = índice (`0`, `1.2` em pacotes), nome ou `idCriacao` |
-| `poder adicionar EFEITO [-n NOME] [-g N] [-m MOD[:GRAD]]… [-o OPCAO[:TEXTO]]… [-d DESC]` \* | Novo poder |
-| `poder graduacao REF N` \* | Regradua e recalcula o custo |
+| `poder adicionar EFEITO [-n NOME] [-g N] [-m MOD[:GRAD[:TEXTO]]]… [-o OPCAO[:TEXTO]]… [-a ALVO[:VALOR]]… [--dentro PACOTE] [-d DESC]` \* | Novo efeito (na lista principal ou dentro de um pacote) |
+| `poder graduacao REF N` \* | Regradua em qualquer nível (também dentro de pacotes); Crescimento e Proteção atualizam os bônus |
+| `poder editar REF [--acao A] [--alcance A] [--duracao D] [--reacao TEXTO] [--ataque/--sem-ataque] [--acerto N] [--forca/--sem-forca] [--resistido DEF] [--superado DEF] [--condicao GRAU:TEXTO]… [--grau-limitado L]` \* | Ação, alcance, duração e parâmetros de ataque, com as regras do editor do app |
+| `poder pacote novo TIPO [-n NOME] [--dentro PACOTE] [--removivel R]` \* | TIPO = `pacote`, `equipamento`, `alternativo`, `dinamico`, `ligado` |
+| `poder pacote removivel PACOTE R` \* | R = `nao`, `removivel`, `facilmente` (só Pacote de Efeitos) |
+| `poder modificador add REF MOD [-g N] [-t TEXTO]` / `rm REF MOD` / `grad REF MOD N` / `texto REF MOD TEXTO` \* | Extras e falhas de um efeito existente (id ou nome) |
+| `poder opcao add REF OPCAO [-t TEXTO]` / `rm REF OPCAO` / `texto REF OPCAO TEXTO` \* | Opções de Imunidade, Sentidos, Ambiente… |
+| `poder alvo add REF ALVO [VALOR]` / `rm REF ALVO` \* | Alvos de Habilidade, Defesa, Perícia e Vantagem Aumentada |
+| `poder duplicar REF [--dentro PACOTE \| --raiz] [-n NOME]` \* | Copia efeito ou pacote com ids novos e bônus aplicados |
 | `poder remover REF` | Remove, junto com os bônus e vantagens que ele concedia |
 | `poder renomear REF NOME` / `descrever REF TEXTO` | |
 
@@ -278,6 +295,7 @@ cli-anything-fabrica/
         │   ├── project.py         # leitura/gravação .zip/.json
         │   ├── session.py         # ficha aberta, desfazer/refazer
         │   ├── edicao.py          # edições diretas
+        │   ├── poderes.py         # argumentos de poder → ações do motor
         │   └── catalogo.py        # catálogos em assets/
         ├── utils/
         │   ├── fabrica_backend.py # chama o motor via flutter test
@@ -289,9 +307,10 @@ cli-anything-fabrica/
 
 ## Limitações
 
-- Pacotes de efeitos (arranjos, equipamentos) e os alvos de efeitos de bônus (Característica
-  Aumentada, Crescimento) ainda são montados no app. A CLI lista, valida e remove esses poderes.
-- `poder graduacao` só altera efeitos no nível raiz, fora de pacotes.
+- A marca "dinâmico" de cada efeito dentro de um arranjo dinâmico (fichas importadas do
+  Poder Supremo) não é editada pela CLI; sem a marca, todos os efeitos contam como dinâmicos,
+  como no app.
+- Formas (pacote tipo `F`) não são criadas, como no app; as que vierem de importação são lidas.
 - Cada comando que usa o motor leva alguns segundos, porque abre o `flutter test`.
 
 ## Créditos
