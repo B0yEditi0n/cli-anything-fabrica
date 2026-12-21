@@ -503,7 +503,7 @@ def poder_mostrar(poder, completo):
 @click.option("-n", "--nome", help="Nome do poder (padrão: nome do efeito).")
 @click.option("-g", "--graduacao", type=int, help="Graduação (padrão 1).")
 @click.option("-m", "--modificador", "mods", multiple=True,
-              help="Modificador por id ou nome, opcionalmente com graduações: -m EG010 -m EO003:2")
+              help="Modificador por id ou nome, com graduações e texto: -m EG010 -m EO003:2 -m 'E049:1:cone'")
 @click.option("-o", "--opcao", "opcoes", multiple=True,
               help="Opção de efeitos de escolha, com texto opcional: -o OP01 -o 'OP01:Pedra'")
 @click.option("-a", "--alvo", "alvos", multiple=True,
@@ -641,6 +641,95 @@ def poder_pacote_removivel(pacote, valor):
     """Falha Removível de um Pacote de Efeitos: nao, removivel ou facilmente."""
     _ref_pacote(pacote)
     _poder_editar(pacote, f"removível {pacote}", [{"t": "removivel", "valor": pod.removivel(valor)}])
+
+
+# ── poder modificador ─────────────────────────────────────────────
+@poder.group("modificador")
+def poder_modificador():
+    """Extras e falhas de um efeito já criado."""
+
+
+@poder_modificador.command("add")
+@click.argument("poder")
+@click.argument("modificador")
+@click.option("-g", "--graduacao", type=int, default=1, show_default=True)
+@click.option("-t", "--texto", help="Descrição do modificador.")
+@_comando
+def poder_modificador_add(poder, modificador, graduacao, texto):
+    """Ex.: poder modificador add Rajada Área -g 2 -t cone"""
+    e = _efeito_poder(_ref_poder(poder))
+    mid = pod.modificador_id(_projeto(), e["e_id"], modificador)
+    _poder_editar(poder, f"{poder} + {mid}",
+                  [{"t": "mod_add", "id": mid, "grad": graduacao, **({"texto": texto} if texto else {})}])
+
+
+@poder_modificador.command("rm")
+@click.argument("poder")
+@click.argument("modificador")
+@_comando
+def poder_modificador_rm(poder, modificador):
+    mid = pod.modificador_do_poder(_ref_poder(poder), modificador)
+    _poder_editar(poder, f"{poder} - {mid}", [{"t": "mod_rm", "id": mid}])
+
+
+@poder_modificador.command("grad")
+@click.argument("poder")
+@click.argument("modificador")
+@click.argument("graduacao", type=int)
+@_comando
+def poder_modificador_grad(poder, modificador, graduacao):
+    mid = pod.modificador_do_poder(_ref_poder(poder), modificador)
+    _poder_editar(poder, f"{poder} {mid} = {graduacao}", [{"t": "mod_grad", "id": mid, "grad": graduacao}])
+
+
+@poder_modificador.command("texto")
+@click.argument("poder")
+@click.argument("modificador")
+@click.argument("texto")
+@_comando
+def poder_modificador_texto(poder, modificador, texto):
+    mid = pod.modificador_do_poder(_ref_poder(poder), modificador)
+    _poder_editar(poder, f"{poder} {mid} texto", [{"t": "mod_texto", "id": mid, "valor": texto}])
+
+
+# ── poder opcao ───────────────────────────────────────────────────
+@poder.group("opcao")
+def poder_opcao():
+    """Opções de efeitos de escolha (Imunidade, Sentidos, Ambiente…)."""
+
+
+@poder_opcao.command("add")
+@click.argument("poder")
+@click.argument("opcao")
+@click.option("-t", "--texto", help="Especificação da opção.")
+@_comando
+def poder_opcao_add(poder, opcao, texto):
+    """Ex.: poder opcao add Imune Doença"""
+    e = _efeito_poder(_ref_poder(poder))
+    oid = pod.opcao_id(_projeto(), e["e_id"], opcao)
+    _poder_editar(poder, f"{poder} + {oid}",
+                  [{"t": "opt_add", "id": oid, **({"texto": texto} if texto else {})}])
+
+
+@poder_opcao.command("rm")
+@click.argument("poder")
+@click.argument("opcao")
+@_comando
+def poder_opcao_rm(poder, opcao):
+    e = _efeito_poder(_ref_poder(poder))
+    oid = pod.opcao_id(_projeto(), e["e_id"], opcao)
+    _poder_editar(poder, f"{poder} - {oid}", [{"t": "opt_rm", "id": oid}])
+
+
+@poder_opcao.command("texto")
+@click.argument("poder")
+@click.argument("opcao")
+@click.argument("texto")
+@_comando
+def poder_opcao_texto(poder, opcao, texto):
+    e = _efeito_poder(_ref_poder(poder))
+    oid = pod.opcao_id(_projeto(), e["e_id"], opcao)
+    _poder_editar(poder, f"{poder} {oid} texto", [{"t": "opt_texto", "id": oid, "valor": texto}])
 
 
 # ── poder alvo ────────────────────────────────────────────────────

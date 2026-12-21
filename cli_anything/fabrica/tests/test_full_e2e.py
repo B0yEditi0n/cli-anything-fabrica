@@ -388,3 +388,25 @@ class TestPoderesCli:
         prot = dados("-f", arq, "poder", "editar", "Proteção", "--duracao", "sustentado")
         # Permanente → Sustentado: a ação passa a Livre e o custo não muda
         assert (prot["duracao"], prot["acao"], prot["custo"]) == ("Sustentado", "Livre", 4)
+
+    def test_item6_modificadores_e_opcoes(self, tmp_path):
+        """Editar extras, falhas e opções depois de criar o efeito."""
+        arq = str(tmp_path / "mod.zip")
+        rodar("ficha", "nova", "-o", arq)
+        raio = dados("-f", arq, "poder", "adicionar", "Dano", "-n", "Raio", "-g", "10", "-m", "Área:1:cone")
+        assert raio["custo"] == 20 and raio["modificadores"] == ["E049 Área(1) “cone”"]
+        assert dados("-f", arq, "poder", "modificador", "grad", "Raio", "area", "2")["custo"] == 30
+        assert dados("-f", arq, "poder", "modificador", "add", "Raio", "Penetrante", "-g", "3")["custo"] == 33
+        raio = dados("-f", arq, "poder", "modificador", "texto", "Raio", "Área", "linha")
+        assert "E049 Área(2) “linha”" in raio["modificadores"]
+        raio = dados("-f", arq, "poder", "modificador", "rm", "Raio", "Área")
+        assert raio["custo"] == 13 and raio["modificadores"] == ["E023 Penetrante(3)"]
+        p = rodar("-f", arq, "poder", "modificador", "grad", "Raio", "Penetrante", "11", ok=False)
+        assert "aceita de 1 a 10" in json.loads(p.stdout)["erro"]
+        p = rodar("-f", arq, "poder", "modificador", "add", "Raio", "Penetrante", ok=False)
+        assert "já tem" in json.loads(p.stdout)["erro"]
+
+        dados("-f", arq, "poder", "adicionar", "Imunidade", "-n", "Imune", "-o", "Doença")
+        assert dados("-f", arq, "poder", "opcao", "add", "Imune", "Envelhecimento")["graduacao"] == 3
+        imune = dados("-f", arq, "poder", "opcao", "rm", "Imune", "Doença")
+        assert (imune["graduacao"], imune["opcoes"]) == (1, ["OP01 Envelhecimento"])
